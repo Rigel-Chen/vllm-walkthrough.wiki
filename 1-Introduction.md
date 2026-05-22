@@ -17,5 +17,5 @@ GPU的实际算力往往无法被充分利用，系统的吞吐量直接受限�
        alt="KV Cache 内存占用示意"
        width="498">
   <br>
-  <sub>图1：KV Cache 在单张 A100 40GB 显存中的占用比例（模型权重 65%，KV Cache 约 30%）</sub>
+  <sub>图1-1：KV Cache 在单张 A100 40GB 显存中的占用比例（模型权重 65%，KV Cache 约 30%）</sub>
 </div>
