@@ -73,7 +73,7 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
 
 ---
 
-### 表格2：次常用但值得了解的参数
+### 表格2：次要参数
 
 | 参数 | 说明 | 何时使用 |
 |------|------|----------|
@@ -99,3 +99,36 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
 | `swap_space` | （已废弃，但仍有人用）CPU 交换空间大小（GB） | 不再建议使用 |
 
 ---
+
+```python
+
+    def generate(
+        self,
+        prompts: PromptType | Sequence[PromptType],
+        sampling_params: SamplingParams | Sequence[SamplingParams] | None = None,
+        *,
+        use_tqdm: bool | Callable[..., tqdm] = True,
+        lora_request: Sequence[LoRARequest] | LoRARequest | None = None,
+        priority: list[int] | None = None,
+        tokenization_kwargs: dict[str, Any] | None = None,
+        mm_processor_kwargs: dict[str, Any] | None = None,
+    ) -> list[RequestOutput]:
+```
+
+---
+
+### `generate` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| `prompts` | 输入提示，支持单个提示或批量提示序列（详见 `PromptType`）。 | 批量推理时，将所有 prompt 放入一个列表以自动批处理。 |
+| `sampling_params` | 生成文本时的采样参数。若为 `None` 则使用默认参数。若为单个值则应用于所有 prompt；若为列表则长度需与 `prompts` 一致并逐个配对。 | `SamplingParams(temperature=0.8, top_p=0.95)` |
+| `use_tqdm` | 是否显示进度条。若为 `True`，显示 tqdm 进度条；若为可调用对象（如 `functools.partial(tqdm, leave=False)`）则用于创建进度条；若为 `False` 则不显示。 | `use_tqdm=True`（默认） |
+| `lora_request` | 若使用 LoRA 适配器，传入对应的 LoRA 请求对象。支持单个或列表。 | `lora_request=LoRARequest("lora_name", 1, "/path/to/lora")` |
+| `priority` | 请求的优先级（整数列表）。仅在启用优先级调度策略时有效。若提供，列表长度需与 `prompts` 一致，按索引对应每个 prompt 的优先级。 | `priority=[1, 2, 1]`（高数值表示高优先级，具体取决于调度策略实现） |
+| `tokenization_kwargs` | 覆盖 `tokenizer.encode` 的额外关键字参数。 | 例如：`{"add_special_tokens": False}` |
+| `mm_processor_kwargs` | 覆盖多模态处理器（`processor.__call__`）的额外关键字参数。 | 用于多模态模型（如 LLaVA），可传 `{"num_crops": 4}` 等 |
+| **返回值** | 返回一个 `list[RequestOutput]` 对象列表，顺序与输入 prompts 一致，每个对象包含生成的完成文本。 | 可通过 `output.outputs[0].text` 获取生成结果 |
+
+---
+
