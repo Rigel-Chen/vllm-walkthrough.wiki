@@ -132,3 +132,199 @@ class LLM(BeamSearchOfflineMixin, PoolingOfflineMixin, OfflineInferenceMixin):
 
 ---
 
+```python
+
+    def chat(
+        self,
+        messages: list[ChatCompletionMessageParam]
+        | Sequence[list[ChatCompletionMessageParam]],
+        sampling_params: SamplingParams | Sequence[SamplingParams] | None = None,
+        use_tqdm: bool | Callable[..., tqdm] = True,
+        lora_request: Sequence[LoRARequest] | LoRARequest | None = None,
+        chat_template: str | None = None,
+        chat_template_content_format: ChatTemplateContentFormatOption = "auto",
+        add_generation_prompt: bool = True,
+        continue_final_message: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        chat_template_kwargs: dict[str, Any] | None = None,
+        tokenization_kwargs: dict[str, Any] | None = None,
+        mm_processor_kwargs: dict[str, Any] | None = None,
+    ) -> list[RequestOutput]:
+```
+---
+
+### 1. `chat` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| `messages` | 对话消息列表，支持单条或多条对话。每条对话是一个 `{role, content}` 字典列表，可包含多模态内容。 | `messages=[{"role":"user","content":"Hello"}]` |
+| `sampling_params` | 生成文本的采样参数。若为 `None` 则使用默认参数；单个值应用于所有消息；列表则与消息逐个配对。 | `SamplingParams(temperature=0.7)` |
+| `use_tqdm` | 是否显示进度条。`True` 显示；可调用对象用于自定义创建；`False` 不显示。 | 默认 `True` |
+| `lora_request` | 使用的 LoRA 适配器请求。支持单个或列表。 | `lora_request=LoRARequest(...)` |
+| `chat_template` | 自定义对话模板。若不指定则使用模型的默认模板。 | `chat_template="{% for message in messages %}..."` |
+| `chat_template_content_format` | 消息内容渲染格式：`"string"` 或 `"openai"`（类似 OpenAI schema 的列表形式）。 | 默认 `"auto"` |
+| `add_generation_prompt` | 是否在每条消息后添加生成提示模板（如 `"Assistant:"`）。 | 默认 `True` |
+| `continue_final_message` | 是否继续最后一条消息（而非开始新回复）。不可与 `add_generation_prompt=True` 同时使用。 | 默认 `False` |
+| `tools` | 可供模型调用的工具列表，每个工具为字典描述（类似 OpenAI function calling）。 | `[{"type":"function","function":{...}}]` |
+| `chat_template_kwargs` | 传递给聊天模板的额外关键字参数。 | 例如：`{"add_special_tokens": False}` |
+| `tokenization_kwargs` | 覆盖 `tokenizer.encode` 的参数。 | 同 `generate` 方法 |
+| `mm_processor_kwargs` | 覆盖多模态处理器 `__call__` 的参数。 | 例如：`{"num_crops": 4}` |
+| **返回值** | `list[RequestOutput]`，顺序与输入 `messages` 一致，每个对象包含生成的回复。 | 通过 `output.outputs[0].text` 获取 |
+
+---
+```python
+
+    def sleep(self, level: int = 1, mode: PauseMode = "abort"):
+        """
+        Put the engine to sleep. The engine should not process any requests.
+        The caller should guarantee that no requests are being processed
+        during the sleep period, before `wake_up` is called.
+
+        Args:
+            level: The sleep level.
+                - Level 0: Pause scheduling but continue accepting requests.
+                           Requests are queued but not processed.
+                - Level 1: Offload model weights to CPU, discard KV cache.
+                           The content of kv cache is forgotten. Good for
+                           sleeping and waking up the engine to run the same
+                           model again. Please make sure there's enough CPU
+                           memory to store the model weights.
+                - Level 2: Discard all GPU memory (weights + KV cache).
+                           Good for sleeping and waking up the engine to run
+                           a different model or update the model, where
+                           previous model weights are not needed. It reduces
+                           CPU memory pressure.
+            mode: How to handle any existing requests, can be "abort", "wait",
+                or "keep".
+        """
+        self.llm_engine.sleep(level=level, mode=mode)
+
+    def wake_up(self, tags: list[str] | None = None):
+        """
+        Wake up the engine from sleep mode. See the [sleep][vllm.LLM.sleep]
+        method for more details.
+
+        Args:
+            tags: An optional list of tags to reallocate the engine memory
+                for specific memory allocations. Values must be in
+                `("weights", "kv_cache", "scheduling")`. If None, all memory
+                is reallocated. wake_up should be called with all tags
+                (or None) before the engine is used again.
+                Use tags=["scheduling"] to resume from level 0 sleep.
+        """
+        self.llm_engine.wake_up(tags)
+```
+### 2. `sleep` / `wake_up` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| **`sleep(level, mode)`** |  |  |
+| `level` | 睡眠级别：<br>- `0`：暂停调度但继续接收请求，请求排队不处理。<br>- `1`：将模型权重 offload 到 CPU，丢弃 KV cache。恢复后可用于同一模型。<br>- `2`：释放全部 GPU 内存（权重+KV cache），适合切换不同模型。 | `level=1` |
+| `mode` | 处理现有请求的方式：`"abort"`（终止）、`"wait"`（等待完成）、`"keep"`（保持，不推荐）。 | `mode="abort"` |
+| **`wake_up(tags)`** |  |  |
+| `tags` | 指定重新分配的内存类型：`"weights"`、`"kv_cache"`、`"scheduling"`。若为 `None` 则全部重新分配。从级别 0 恢复时使用 `tags=["scheduling"]`。 | `tags=None`（全部恢复） |
+
+---
+```python
+
+    def start_profile(self, profile_prefix: str | None = None) -> None:
+        """Start profiling with optional custom trace prefix.
+
+        Args:
+            profile_prefix: Optional prefix for the trace file names. If provided,
+                           trace files will be named as "<prefix>_dp<X>_pp<Y>_tp<Z>".
+                           If not provided, default naming will be used.
+        """
+        self.llm_engine.start_profile(profile_prefix)
+
+    def stop_profile(self) -> None:
+        self.llm_engine.stop_profile()
+```
+### 3. `start_profile` / `stop_profile` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| **`start_profile(profile_prefix)`** | 开始性能分析（如 PyTorch profiler）。 |  |
+| `profile_prefix` | 可选前缀，用于生成 trace 文件名：`"<prefix>_dp<X>_pp<Y>_tp<Z>"`。不提供则使用默认命名。 | `profile_prefix="my_model"` |
+| **`stop_profile()`** | 停止性能分析并保存 trace 文件。 | 无参数 |
+
+---
+```python
+
+    def reset_prefix_cache(
+        self, reset_running_requests: bool = False, reset_connector: bool = False
+    ) -> bool:
+        return self.llm_engine.reset_prefix_cache(
+            reset_running_requests, reset_connector
+```
+### 4. `reset_prefix_cache` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| `reset_running_requests` | 是否同时重置正在运行的请求的 prefix cache。 | 默认 `False` |
+| `reset_connector` | 是否重置 connector 的缓存（用于分布式 KV cache 传输）。 | 默认 `False` |
+| **返回值** | `bool`，表示是否成功重置。 | 通常用于手动清空前缀缓存以释放内存或重新启用前缀匹配。 |
+
+---
+
+---
+```python
+
+    def collective_rpc(
+        self,
+        method: str | Callable[..., _R],
+        timeout: float | None = None,
+        args: tuple = (),
+        kwargs: dict[str, Any] | None = None,
+    ) -> list[_R]:
+```
+### 5. `collective_rpc` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| `method` | 要执行的 worker 方法名称，或一个可调用对象（会被序列化发送到所有 worker 执行）。若为可调用对象，需额外接受一个 `self` 参数（即 worker 对象自身）。 | `method="some_worker_method"` 或 `method=lambda self, x: self.model.xxx(x)` |
+| `timeout` | 最长等待时间（秒），超时则抛出 `TimeoutError`。`None` 表示无限等待。 | `timeout=30.0` |
+| `args` | 传递给 worker 方法的位置参数。 | `args=(param1, param2)` |
+| `kwargs` | 传递给 worker 方法的关键字参数。 | `kwargs={"verbose": True}` |
+| **返回值** | `list[_R]`，每个 worker 的执行结果列表（顺序与 worker 索引一致）。 | 可用于分布式控制或收集各 worker 状态 |
+
+> **注意**：建议仅用于传递控制消息，数据传输应通过独立的数据平面进行。
+
+---
+```python
+
+    def apply_model(self, func: Callable[[nn.Module], _R]) -> list[_R]:
+        """
+        Run a function directly on the model inside each worker,
+        returning the result for each of them.
+
+        !!! warning
+            To reduce the overhead of data transfer, avoid returning large
+            arrays or tensors from this method. If you must return them,
+            make sure you move them to CPU first to avoid taking up additional
+            VRAM!
+        """
+        return self.llm_engine.apply_model(func)
+```
+### 6. `apply_model` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| `func` | 直接在每个 worker 的模型（`nn.Module`）上执行的函数。该函数接收模型对象作为参数，返回任意类型的结果。 | `lambda model: model.config.num_layers` |
+| **返回值** | `list[_R]`，每个 worker 上 `func` 的返回值列表。 | ⚠️ 避免返回大数组或张量，如需返回请先移到 CPU，以免额外占用显存。 |
+
+---
+```python
+
+    def get_tokenizer(self) -> TokenizerLike:
+        return self.llm_engine.get_tokenizer()
+```
+### 7. `get_tokenizer` 方法参数说明
+
+| 参数 | 说明 | 典型使用 / 备注 |
+|------|------|------------------|
+| （无参数） | 返回当前 LLM 实例使用的 tokenizer 对象。 | `tokenizer = llm.get_tokenizer()` |
+| **返回值** | `TokenizerLike`，即 tokenizer 实例（如 HuggingFace tokenizer）。 | 可用于手动编码/解码文本。 |
+
+---
+
