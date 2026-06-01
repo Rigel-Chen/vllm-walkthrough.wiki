@@ -4,5 +4,6 @@
 * [2. PagedAttention核心机制](2-PagedAttention)
 * [3. 调度与连续批处理](3-Scheduling)
 * [4. 代码架构总览](4-Overview)
-  * [离线推理入口](llm.py)
+  * [LLM类](llm.py)
   * [LLMEngine](llm_engine.py)
+  * [KVCache](kv_cache_manager.py)
